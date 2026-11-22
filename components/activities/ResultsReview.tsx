@@ -16,67 +16,12 @@
 import { Fragment, useMemo, useState } from "react";
 import { useSim } from "@/lib/store";
 import { labs, ecgObs, pendingLabs } from "@/lib/projections";
+import { buildTree, cellHead, hasValue, labRowKey, rowId, type Row } from "@/lib/resultsTree";
 import type { Case, Observation } from "@/lib/types";
 
 const fc = (f?: string | null) => (f === "H" ? "flag-high" : f === "L" ? "flag-low" : f === "A" ? "flag-high" : "");
 const arrow = (f?: string | null) => (f === "H" ? " ↑" : f === "L" ? " ↓" : "");
-const OTHERS = "Others";
 const fmtD = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(2, 4)}`;
-
-interface Row {
-  key: string;
-  name: string;
-  code?: string;
-  unit?: string;
-  ref: string;
-  panel: string;
-  root: "LABORATORY" | "CARDIOLOGY";
-  kind: "numeric" | "report"; // report → icon cell, modal = full report (ECG)
-  byDate: Record<string, Observation>;
-}
-
-const refOf = (o: Observation): string =>
-  o.refText ?? (o.refLow != null || o.refHigh != null ? `${o.refLow ?? ""}–${o.refHigh ?? ""}` : "");
-
-// panel → rows; Others = panel-less components (never dropped). ECG studies form the
-// CARDIOLOGY root as ONE report-row per panel ("ECG 12-Lead" icon cell).
-// Columns are keyed by full result DATETIME (one column per result instant, header
-// shows year row + date/time two-line).
-function buildTree(c: Case) {
-  const rowsByPanel = new Map<string, Row[]>();
-  const rootByPanel = new Map<string, "LABORATORY" | "CARDIOLOGY">();
-  const dates = new Set<string>();
-  for (const o of labs(c)) {
-    const panel = o.panel ?? OTHERS;
-    const d = o.datetime;
-    dates.add(d);
-    rootByPanel.set(panel, "LABORATORY");
-    let rows = rowsByPanel.get(panel);
-    if (!rows) rowsByPanel.set(panel, (rows = []));
-    let row = rows.find((r) => r.key === (o.code || o.name));
-    if (!row)
-      rows.push(
-        (row = { key: o.code || o.name, name: o.name, code: o.code, unit: o.unit, ref: refOf(o), panel, root: "LABORATORY", kind: "numeric", byDate: {} }),
-      );
-    row.byDate[d] = o;
-  }
-  // CARDIOLOGY → ECG: one report-row per ECG panel; the impression obs represents the study.
-  for (const o of ecgObs(c)) {
-    const panel = o.panel ?? "ECG";
-    const d = o.datetime;
-    dates.add(d);
-    rootByPanel.set(panel, "CARDIOLOGY");
-    let rows = rowsByPanel.get(panel);
-    if (!rows) rowsByPanel.set(panel, (rows = []));
-    let row = rows.find((r) => r.key === panel);
-    if (!row) rows.push((row = { key: panel, name: panel, ref: "", panel, root: "CARDIOLOGY", kind: "report", byDate: {} }));
-    if (!row.byDate[d] || /impression/i.test(o.name)) row.byDate[d] = o;
-  }
-  const panels = [...rowsByPanel.keys()].sort(
-    (a, b) => (rootByPanel.get(a) ?? "L").localeCompare(rootByPanel.get(b) ?? "L") || a.localeCompare(b),
-  );
-  return { panels, rowsByPanel, rootByPanel, dates: [...dates].sort().reverse() };
-}
 
 // Year-group spans for the live two-row column header (year row above date/time row).
 function yearSpans(dts: string[]): [string, number][] {
@@ -94,6 +39,7 @@ interface Tip {
   y: number;
   o: Observation;
   ref: string;
+  more: number;
 }
 
 function rangePos(o: Observation): string | null {
@@ -128,7 +74,7 @@ function SectionGraph({
       color: PALETTE[i % PALETTE.length],
       marker: MARKERS[i % MARKERS.length],
       pts: labs(c)
-        .filter((o) => (o.code || o.name) === r.key && typeof o.value === "number")
+        .filter((o) => labRowKey(o) === r.key && typeof o.value === "number")
         .sort((a, b) => a.datetime.localeCompare(b.datetime)),
     }))
     .filter((s) => s.pts.length > 0);
@@ -247,14 +193,14 @@ function SectionGraph({
 // "Result Details" modal (opens on VALUE click) — summary fields + embedded report.
 // For ECG report-rows the embedded report is the ECG report (impression + discrete table).
 // ---------------------------------------------------------------------------
-function ResultDetails({ c, row, obs, onClose }: { c: Case; row: Row; obs: Observation; onClose: () => void }) {
+function ResultDetails({ c, row, obs, stack, onClose }: { c: Case; row: Row; obs: Observation; stack: Observation[]; onClose: () => void }) {
   const isECG = row.kind === "report";
   const ecgRows = isECG
     ? ecgObs(c).filter((o) => o.datetime.slice(0, 10) === obs.datetime.slice(0, 10))
     : [];
   const impression = ecgRows.find((o) => /impression/i.test(o.name));
   const history = !isECG
-    ? labs(c).filter((o) => (o.code || o.name) === row.key).sort((a, b) => b.datetime.localeCompare(a.datetime))
+    ? labs(c).filter((o) => labRowKey(o) === row.key).sort((a, b) => b.datetime.localeCompare(a.datetime))
     : [];
   const status = obs.status === "final" ? "Final" : obs.status ?? "Final";
   return (
@@ -277,6 +223,20 @@ function ResultDetails({ c, row, obs, onClose }: { c: Case; row: Row; obs: Obser
                 {obs.value}{obs.flag ? " !" : ""}
               </span>
             </div>
+            {stack.length > 1 && (
+              <div className="ln" data-testid="rr-stacked-results">
+                <span className="ep-k">All results at this time ({stack.length}):</span>
+                <ol style={{ margin: "2px 0 0 18px", padding: 0 }}>
+                  {stack.map((o) => (
+                    <li key={o.id} className={fc(o.flag)}>
+                      {o.value}
+                      {o.unit ? ` ${o.unit}` : ""}
+                      {o.flag ? ` (${o.flag}${arrow(o.flag)})` : ""}
+                    </li>
+                  ))}
+                </ol>
+              </div>
+            )}
           </div>
           <hr style={{ border: "none", borderTop: "1px solid var(--border-soft)", margin: "8px 0" }} />
           {/* embedded report */}
@@ -380,7 +340,7 @@ export default function ResultsReview() {
   const [rangeLabel, setRangeLabel] = useState(DEFAULT_RANGE_LABEL);
   const [sinceMark, setSinceMark] = useState(false);
   const [sinceLastEnc, setSinceLastEnc] = useState(false);
-  const [detail, setDetail] = useState<{ row: Row; obs: Observation } | null>(null);
+  const [detail, setDetail] = useState<{ row: Row; obs: Observation; stack: Observation[] } | null>(null);
   const [tip, setTip] = useState<Tip | null>(null);
   const [allRows, setAllRows] = useState(false); // live "All Rows" checkbox (grid top-left)
   const [expanded, setExpanded] = useState<Set<string>>(new Set()); // tree panel expanders
@@ -424,7 +384,7 @@ export default function ResultsReview() {
   const pending = pendingLabs(c);
   const newSinceMark = timeMark ? labs(c).filter((o) => o.datetime > timeMark).length : 0;
 
-  const latestOf = (r: Row): Observation | undefined => {
+  const latestOf = (r: Row): Observation[] | undefined => {
     const ds = Object.keys(r.byDate).sort().reverse();
     return ds.length ? r.byDate[ds[0]] : undefined;
   };
@@ -439,15 +399,21 @@ export default function ResultsReview() {
   // (Interpretation, Fasting, TV Regurg). Keying only on "does the object exist" gave them the resulted
   // styling, a pointer cursor and a "Click for Result Details" tooltip that opens an empty Value chip,
   // making them indistinguishable from a real value the reader merely failed to see.
-  const Cell = ({ o, row }: { o?: Observation; row: Row }) =>
-    o && String(o.value ?? "").trim() !== "" ? (
+  // A cell holding several results of one test at one instant shows one (cellHead) and a "+N" count;
+  // Result Details lists them all.
+  const Cell = ({ os, row }: { os?: Observation[]; row: Row }) => {
+    const stack = (os ?? []).filter(hasValue);
+    const o = cellHead(stack);
+    if (!o) return <td className="val none">–</td>;
+    const more = stack.length - 1;
+    return (
       <td
-        className={"val has" + (timeMark && o.datetime > timeMark ? " rr-new" : "")}
+        className={"val has" + (timeMark && stack.some((s) => s.datetime > timeMark) ? " rr-new" : "")}
         style={{ cursor: "pointer" }}
         title="Click for Result Details"
-        onMouseEnter={(e) => setTip({ x: e.clientX, y: e.clientY, o, ref: row.ref })}
+        onMouseEnter={(e) => setTip({ x: e.clientX, y: e.clientY, o, ref: row.ref, more })}
         onMouseLeave={() => setTip(null)}
-        onClick={() => { setTip(null); setDetail({ row, obs: o }); }}
+        onClick={() => { setTip(null); setDetail({ row, obs: o, stack }); }}
       >
         {row.kind === "report" ? (
           <span title="Report result — click to open">🖹♥</span>
@@ -458,10 +424,14 @@ export default function ResultsReview() {
         ) : (
           <span>{String(o.value).length > 28 ? String(o.value).slice(0, 28) + "…" : o.value}</span>
         )}
+        {more > 0 && (
+          <span className="rr-more" data-testid="rr-more" title={`${more} more result${more > 1 ? "s" : ""} at this time`}>
+            +{more}
+          </span>
+        )}
       </td>
-    ) : (
-      <td className="val none">–</td>
     );
+  };
 
   const renderSection = (p: string) => {
     const rows = (tree.rowsByPanel.get(p) ?? []).filter(
@@ -533,13 +503,13 @@ export default function ResultsReview() {
             </tr>
           ) : (
             rows.map((r) => (
-              <tr key={r.key} data-testid={`flow-row-${r.code ?? r.name}`} className="rr-comp-row">
+              <tr key={r.key} data-testid={`flow-row-${rowId(r)}`} className="rr-comp-row">
                 <td className="comp" title={r.ref ? `Reference: ${r.ref}` : undefined}>
                   {r.name}
                   <span className="rr-row-icons">
                     <span
                       title="View as graph"
-                      data-testid={`rr-row-graph-${(r.code ?? r.name).replace(/[^a-zA-Z0-9]+/g, "-")}`}
+                      data-testid={`rr-row-graph-${rowId(r).replace(/[^a-zA-Z0-9]+/g, "-")}`}
                       onClick={(e) => {
                         e.stopPropagation();
                         setGraphSel(new Set([r.key]));
@@ -559,9 +529,9 @@ export default function ResultsReview() {
                     </span>
                   </span>
                 </td>
-                {mostRecentOpen ? <Cell o={latestOf(r)} row={r} /> : <td className="val none">…</td>}
+                {mostRecentOpen ? <Cell os={latestOf(r)} row={r} /> : <td className="val none">…</td>}
                 {displayDates.map((d) => (
-                  <Cell key={d} o={r.byDate[d]} row={r} />
+                  <Cell key={d} os={r.byDate[d]} row={r} />
                 ))}
               </tr>
             ))
@@ -811,7 +781,7 @@ export default function ResultsReview() {
                       {[...labPanels, ...cardioPanels]
                         .flatMap((p) => (tree.rowsByPanel.get(p) ?? []).filter((r) => !hiddenRows.has(r.key)))
                         .map((r) => (
-                          <Cell key={r.key} o={r.byDate[d]} row={r} />
+                          <Cell key={r.key} os={r.byDate[d]} row={r} />
                         ))}
                     </tr>
                   ))}
@@ -890,7 +860,7 @@ export default function ResultsReview() {
         </div>
       </div>
 
-      {detail && <ResultDetails c={c} row={detail.row} obs={detail.obs} onClose={() => setDetail(null)} />}
+      {detail && <ResultDetails c={c} row={detail.row} obs={detail.obs} stack={detail.stack} onClose={() => setDetail(null)} />}
 
       {tip && (
         <div className="rr-tip" style={{ position: "fixed", left: tip.x + 12, top: tip.y + 12, zIndex: 50 }} data-testid="rr-tooltip">
@@ -902,6 +872,12 @@ export default function ResultsReview() {
           {rangePos(tip.o) ? <> · {rangePos(tip.o)}</> : null}
           <br />
           <span style={{ color: "var(--text-muted)" }}>{tip.o.datetime.replace("T", " ")} · {tip.o.panel}</span>
+          {tip.more > 0 && (
+            <>
+              <br />
+              <b>{tip.more} more result{tip.more > 1 ? "s" : ""} at this time. Click to see all.</b>
+            </>
+          )}
         </div>
       )}
     </div>
