@@ -88,6 +88,18 @@ if ((CASE.observations ?? []).some((o) => o.category === "laboratory")) {
   await page.click('[data-testid="tab-results"]');
   await page.waitForSelector('[data-testid="flowsheet"]');
   assert((await page.$$eval('[data-testid^="flow-row-"]', (els) => els.length)) > 0, "Results Review flowsheet has rows");
+  await page.click('[data-testid="rr-range-dropdown"]');
+  await page.click('[data-testid="rr-range-All-Results"]');
+  const more = page.locator('[data-testid="rr-more"]').first();
+  if (await more.count()) {
+    const n = Number((await more.textContent()).replace("+", ""));
+    await more.click();
+    const listed = await page.$$eval('[data-testid="rr-stacked-results"] li', (els) => els.length);
+    assert(listed === n + 1, `a "+${n}" cell's Result Details lists all ${n + 1} results (${listed})`);
+    await page.click('[data-testid="rr-details-close"]');
+  } else {
+    log(true, "no stacked cell on screen; Result Details stack not exercised");
+  }
 } else {
   log(true, "chart has no laboratory results; Labs and Results Review not exercised");
 }

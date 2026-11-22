@@ -1140,6 +1140,7 @@
 .rr-flowsheet tr.rr-section td { background:#dfe9f2; color:#2c4863; font-size:10.5px; letter-spacing:.02em; padding:2px 6px; border-top:1px solid #c4d3e0; }
 .rr-flowsheet td.val.rr-new { outline:2px solid var(--advisory-yellow-dk); outline-offset:-2px; background:var(--advisory-yellow); }
 .rr-tip { background:#fff; border:1px solid #9db3c8; box-shadow:0 2px 8px rgba(20,40,60,.25); padding:6px 9px; font-size:11px; max-width:280px; pointer-events:none; }
+.rr-more { display:inline-block; margin-left:4px; padding:0 4px; border-radius:6px; background:var(--ehr-blue-dk); color:#fff; font-size:9.5px; font-weight:700; vertical-align:1px; }
 .snap-card .hm-due { color:#9a6c00; }
 .snap-card .hm-overdue { color:var(--flag-red, #b3261e); font-weight:600; }
 .snap-card .hm-done { color:#1f7a34; }
