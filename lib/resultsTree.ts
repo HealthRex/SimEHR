@@ -11,7 +11,8 @@ export interface Row {
   name: string;
   code?: string;
   unit?: string;
-  ref: string;
+  ref: string; // the row label's range: the latest result's own range (each value shows its own, refOf)
+  refsDiffer: boolean; // the row's results do not all share one reference range
   panel: string;
   root: "LABORATORY" | "CARDIOLOGY";
   kind: "numeric" | "report"; // report → icon cell, modal = full report (ECG)
@@ -38,7 +39,7 @@ export function cellHead(stack: Observation[]): Observation | undefined {
   return stack.find((o) => o.flag) ?? stack[stack.length - 1];
 }
 
-const refOf = (o: Observation): string =>
+export const refOf = (o: Observation): string =>
   o.refText ?? (o.refLow != null || o.refHigh != null ? `${o.refLow ?? ""}–${o.refHigh ?? ""}` : "");
 
 // panel → rows; Others = panel-less components (never dropped). ECG studies form the
@@ -60,13 +61,22 @@ export function buildTree(c: Case) {
     let row = rows.find((r) => r.key === key);
     if (!row)
       rows.push(
-        (row = { key, name: o.name, code: o.code, unit: o.unit, ref: refOf(o), panel, root: "LABORATORY", kind: "numeric", byDate: {} }),
+        (row = { key, name: o.name, code: o.code, unit: o.unit, ref: "", refsDiffer: false, panel, root: "LABORATORY", kind: "numeric", byDate: {} }),
       );
     // Same test at the same instant (multi-line text results, repeat point-of-care readings):
     // stack them in one cell rather than letting the last one win. An exact repeat adds nothing.
     const cell = (row.byDate[d] ??= []);
     if (!cell.some((p) => sameResult(p, o))) cell.push(o);
   }
+  // A row used to take its range from its first result and show it beside every value, so a value could read
+  // against another result's range. The label now carries the latest result's range and says when the row's
+  // results differ; each value's tooltip and Result Details show its own range.
+  for (const rows of rowsByPanel.values())
+    for (const row of rows) {
+      const refs = Object.keys(row.byDate).sort().flatMap((d) => row.byDate[d].filter(hasValue).map(refOf)).filter(Boolean);
+      row.ref = refs[refs.length - 1] ?? "";
+      row.refsDiffer = new Set(refs).size > 1;
+    }
   // CARDIOLOGY → ECG: one report-row per ECG panel; the impression obs represents the study.
   for (const o of ecgObs(c)) {
     const panel = o.panel ?? "ECG";
@@ -76,7 +86,7 @@ export function buildTree(c: Case) {
     let rows = rowsByPanel.get(panel);
     if (!rows) rowsByPanel.set(panel, (rows = []));
     let row = rows.find((r) => r.key === panel);
-    if (!row) rows.push((row = { key: panel, name: panel, ref: "", panel, root: "CARDIOLOGY", kind: "report", byDate: {} }));
+    if (!row) rows.push((row = { key: panel, name: panel, ref: "", refsDiffer: false, panel, root: "CARDIOLOGY", kind: "report", byDate: {} }));
     if (!row.byDate[d] || /impression/i.test(o.name)) row.byDate[d] = [o];
   }
   const panels = [...rowsByPanel.keys()].sort(
