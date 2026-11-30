@@ -155,6 +155,27 @@ for (const a of ["switch_activity", "chart_review_subtab", "add_order", "sign_or
   assert(audit.includes(a), `audit log records ${a}`);
 }
 
+// 9b. Reopening the same chart from Patient Lists keeps the reply, note and orders.
+await page.click('[data-testid="tab-chart-review"]');
+await page.click('[data-testid="cr-subtab-Notes/Trans"]');
+const msg = (CASE.notes ?? []).find((n) => /message/i.test(n.type ?? ""));
+if (msg) {
+  await page.click(`[data-testid="cr-note-${msg.id}"]`);
+  await page.fill('[data-testid="patient-reply"]', "Reply written by the smoke test.");
+  await page.click('[data-testid="send-patient-reply"]');
+}
+const beforeReopen = await page.evaluate(() => window.SimEHR.getState());
+await page.click('[data-testid="pt-tab-close"]');
+await page.waitForSelector('[data-testid="patient-lists"]');
+await page.click(`[data-testid="pl-row-${CASE_ID}"]`);
+await page.click('[data-testid="pl-act-open"]');
+await page.waitForFunction(() => window.SimEHR.getState().activity === "snapshot");
+const afterReopen = await page.evaluate(() => window.SimEHR.getState());
+assert(afterReopen.runId === beforeReopen.runId, "reopening the same chart continues the same episode (runId unchanged)");
+assert(afterReopen.orders.length === beforeReopen.orders.length && afterReopen.orders.length > 0, `reopening the chart keeps the orders (${beforeReopen.orders.length} → ${afterReopen.orders.length})`);
+assert(afterReopen.deliverable === beforeReopen.deliverable && afterReopen.deliverable !== "", "reopening the chart keeps the saved note");
+if (msg) assert(afterReopen.patientReply === "Reply written by the smoke test.", `reopening the chart keeps the sent reply ("${afterReopen.patientReply}")`);
+
 // 10. Switching to another case and back leaves nothing of the previous patient behind
 const other = idx.cases.find((c) => c.id !== CASE_ID);
 if (other) {

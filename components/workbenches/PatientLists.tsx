@@ -2,7 +2,7 @@
 
 import { Fragment, useEffect, useState } from "react";
 import { fetchRoster, fetchCase, type RosterEntry } from "@/lib/cases";
-import { loadCase, switchActivity } from "@/lib/store";
+import { getState, loadCase, switchActivity } from "@/lib/store";
 
 // Row quick-actions — each opens that patient's chart directly at the activity (mock openPatientChartTo).
 const ACTIONS: [string, string, string][] = [
@@ -20,6 +20,11 @@ export default function PatientLists() {
   }, []);
 
   const openChart = async (id: string, activity: string) => {
+    // Already open: keep the current episode instead of reloading the case.
+    if (getState().caseData?.id === id) {
+      switchActivity(activity, "human");
+      return;
+    }
     const c = await fetchCase(id);
     if (c) {
       loadCase(c, "human");
