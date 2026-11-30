@@ -194,8 +194,24 @@ if (other) {
 }
 
 // 11. resetState() returns to a clean episode
+//     Med and problem edits are undone too.
+const firstMed = (CASE.medications ?? []).find((m) => m.status === "active");
+await page.evaluate((id) => {
+  if (id) { window.SimEHR.discontinueMed(id); window.SimEHR.modifyMed(id, "999 mg", "Q1H"); }
+  window.SimEHR.addMed("Smoke Test Medication 1 mg tablet", "1 mg", "daily");
+}, firstMed?.id);
+await page.click('[data-testid="tab-problem-list"]');
+await page.click('[data-testid="pl-add-problem"]');
+await page.locator('[data-testid="pl-add-name"]').pressSequentially("hypertension");
+await (await page.waitForSelector('[data-testid^="pl-dx-result-"]')).click();
+await page.click('[data-testid="pl-add-save"]');
+assert((await page.evaluate(() => window.SimEHR.getState().case.problems.length)) === (CASE.problems ?? []).length + 1, "a problem added through the Problem List is in the chart");
 await page.evaluate(() => window.SimEHR.resetState());
 assert((await page.evaluate(() => window.SimEHR.getState().orders.length)) === 0, "resetState() clears the episode state");
+const afterReset = await page.evaluate(() => window.SimEHR.getState().case);
+assert(JSON.stringify(afterReset.medications) === JSON.stringify(CASE.medications), "resetState() restores the medication list to the case file");
+assert(JSON.stringify(afterReset.problems) === JSON.stringify(CASE.problems), "resetState() restores the problem list to the case file");
+assert(JSON.stringify(afterReset) === JSON.stringify(CASE), "resetState() restores the whole chart to the case file");
 
 await browser.close();
 console.log(failures ? `\n${failures} CHECK(S) FAILED` : "\nALL CHECKS PASSED ✓");

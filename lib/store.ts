@@ -85,14 +85,18 @@ export function log(actor: string, action: string, detail = "") {
 
 const FRESH: Partial<SimState> = { orders: [], deliverable: "", noteDraft: "", patientReply: "", patientReplyDraft: "", noteExam: {}, advisoryResponses: [], visitSigned: false, modal: null, crNoteSel: null, alertsAcked: [], menuOpen: false, searchOpen: false };
 
+// Unmodified copy of the loaded case. Med/problem edits write into caseData, so reset() restores from this.
+let _pristine: Case | null = null;
+
 export function loadCase(c: Case, actor = "system") {
+  _pristine = structuredClone(c);
   _orderSeq = 0;   // ids restart per episode, so an audit log id means the same thing across runs
   set({ caseData: structuredClone(c), activity: START_ACTIVITY, crSubtab: START_SUBTAB, runId: rid(), ...FRESH });
   log(actor, "load_case", c.id);
 }
 
 export function reset(actor = "system") {
-  const c = state.caseData;
+  const c = _pristine;
   _orderSeq = 0;
   set({ activity: START_ACTIVITY, crSubtab: START_SUBTAB, audit: [], runId: rid(), ...FRESH });
   if (c) set({ caseData: structuredClone(c) });
@@ -413,6 +417,7 @@ export function checkpoint(): Checkpoint {
 
 /** Restore a checkpoint over a freshly fetched case and log one `resume` entry. */
 export function hydrate(c: Case, cp: Checkpoint, actor = "system") {
+  _pristine = structuredClone(c);
   const fresh = structuredClone(c);
   if (cp.case?.medications) fresh.medications = cp.case.medications;
   if (cp.case?.problems) fresh.problems = cp.case.problems;
