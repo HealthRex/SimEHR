@@ -16,12 +16,19 @@
 import { Fragment, useMemo, useState } from "react";
 import { useSim } from "@/lib/store";
 import { labs, ecgObs, pendingLabs } from "@/lib/projections";
-import { buildTree, cellHead, hasValue, labRowKey, rowId, type Row } from "@/lib/resultsTree";
+import { buildTree, cellHead, hasValue, labRowKey, refOf, rowId, type Row } from "@/lib/resultsTree";
 import type { Case, Observation } from "@/lib/types";
 
 const fc = (f?: string | null) => (f === "H" ? "flag-high" : f === "L" ? "flag-low" : f === "A" ? "flag-high" : "");
 const arrow = (f?: string | null) => (f === "H" ? " ↑" : f === "L" ? " ↓" : "");
 const fmtD = (d: string) => `${d.slice(5, 7)}/${d.slice(8, 10)}/${d.slice(2, 4)}`;
+// Row label tooltip. A value's own range is in its tooltip and Result Details (refOf).
+const refTitle = (r: Row): string | undefined =>
+  !r.ref
+    ? undefined
+    : r.refsDiffer
+      ? `Reference (latest result): ${r.ref}. Results in this row have different reference ranges; hover a value for its own.`
+      : `Reference: ${r.ref}`;
 
 // Year-group spans for the live two-row column header (year row above date/time row).
 function yearSpans(dts: string[]): [string, number][] {
@@ -166,7 +173,7 @@ function SectionGraph({
                         y: y(p.value as number),
                         text: [
                           `${s.row.name}: ${p.value}${p.unit ? ` ${p.unit}` : ""}${p.flag ? ` (${p.flag})` : ""}`,
-                          `Reference: ${s.row.ref || "—"} · ${fmtD(p.datetime.slice(0, 10))}`,
+                          `Reference: ${refOf(p) || "—"} · ${fmtD(p.datetime.slice(0, 10))}`,
                         ],
                       })
                     }
@@ -216,7 +223,7 @@ function ResultDetails({ c, row, obs, stack, onClose }: { c: Case; row: Row; obs
             <div className="ln"><span className="ep-k">Collected:</span> <span className="ep-v">{obs.datetime.replace("T", " ")}</span></div>
             <div className="ln"><span className="ep-k">Result status:</span> <span className="ep-v">{status}</span></div>
             <div className="ln"><span className="ep-k">Resulting lab:</span> <span className="ep-v">SIM CLINICAL LABORATORY</span></div>
-            <div className="ln"><span className="ep-k">Reference range:</span> <span className="ep-v">{row.ref || "—"}</span></div>
+            <div className="ln"><span className="ep-k">Reference range:</span> <span className="ep-v">{refOf(obs) || "—"}</span></div>
             <div className="ln">
               <span className="ep-k">Value:</span>{" "}
               <span className={"ep-v " + fc(obs.flag)} style={{ border: "1px solid #d1ac11", background: obs.flag ? "var(--advisory-yellow)" : "#f4f7fa", padding: "0 6px", fontWeight: 700 }}>
@@ -232,6 +239,7 @@ function ResultDetails({ c, row, obs, stack, onClose }: { c: Case; row: Row; obs
                       {o.value}
                       {o.unit ? ` ${o.unit}` : ""}
                       {o.flag ? ` (${o.flag}${arrow(o.flag)})` : ""}
+                      {new Set(stack.map(refOf)).size > 1 ? ` · ref ${refOf(o) || "—"}` : ""}
                     </li>
                   ))}
                 </ol>
@@ -411,7 +419,7 @@ export default function ResultsReview() {
         className={"val has" + (timeMark && stack.some((s) => s.datetime > timeMark) ? " rr-new" : "")}
         style={{ cursor: "pointer" }}
         title="Click for Result Details"
-        onMouseEnter={(e) => setTip({ x: e.clientX, y: e.clientY, o, ref: row.ref, more })}
+        onMouseEnter={(e) => setTip({ x: e.clientX, y: e.clientY, o, ref: refOf(o), more })}
         onMouseLeave={() => setTip(null)}
         onClick={() => { setTip(null); setDetail({ row, obs: o, stack }); }}
       >
@@ -504,7 +512,7 @@ export default function ResultsReview() {
           ) : (
             rows.map((r) => (
               <tr key={r.key} data-testid={`flow-row-${rowId(r)}`} className="rr-comp-row">
-                <td className="comp" title={r.ref ? `Reference: ${r.ref}` : undefined}>
+                <td className="comp" title={refTitle(r)}>
                   {r.name}
                   <span className="rr-row-icons">
                     <span
@@ -770,7 +778,7 @@ export default function ResultsReview() {
                     {[...labPanels, ...cardioPanels]
                       .flatMap((p) => (tree.rowsByPanel.get(p) ?? []).filter((r) => !hiddenRows.has(r.key)))
                       .map((r) => (
-                        <th key={r.key} title={r.ref}>{r.name}</th>
+                        <th key={r.key} title={refTitle(r)}>{r.name}</th>
                       ))}
                   </tr>
                 </thead>

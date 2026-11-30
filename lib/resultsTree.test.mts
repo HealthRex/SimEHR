@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { buildTree, cellHead, hasValue, labRowKey, sameResult, testName } from "./resultsTree.ts";
+import { buildTree, cellHead, hasValue, labRowKey, refOf, sameResult, testName } from "./resultsTree.ts";
 import { labs } from "./projections.ts";
 import type { Case, Observation } from "./types";
 
@@ -75,6 +75,24 @@ test("a cell still shows the result the unstacked grid showed, unless a flagged 
     }
   }
   assert.deepEqual(moved.slice(0, 20), [], `${moved.length} cells show a different unflagged result than before`);
+});
+
+// Each value shows its own range (refOf). The row label shows the latest result's range and says when the
+// row's results have different ranges, so it never offers one result's range as every result's.
+test("a row's label range is its latest result's, and a row whose results differ says so", () => {
+  const alt = (id: string, datetime: string, refLow: number, refHigh: number, flag?: string) =>
+    ({ id, category: "laboratory", name: "ALT", code: "1742-6", panel: "Liver Panel", datetime, value: 31, flag, refLow, refHigh }) as Observation;
+  const [row] = labRows({ observations: [alt("a", "2019-05-01T08:00", 10, 35), alt("b", "2023-05-01T08:00", 6, 29, "H")] } as unknown as Case);
+  assert.equal(row.ref, "6–29");
+  assert.equal(row.refsDiffer, true);
+  const wrong: string[] = [];
+  for (const c of charts)
+    for (const r of labRows(c)) {
+      const refs = new Set(Object.values(r.byDate).flat().filter(hasValue).map(refOf).filter(Boolean));
+      if ((r.ref || refs.size) && !refs.has(r.ref)) wrong.push(`${c.id}: ${r.name} labelled ${r.ref || "with no range"}`);
+      if (r.refsDiffer !== refs.size > 1) wrong.push(`${c.id}: ${r.name} refsDiffer is ${r.refsDiffer}`);
+    }
+  assert.deepEqual(wrong.slice(0, 20), [], `${wrong.length} rows labelled with a range none of their results has`);
 });
 
 // Not a pass/fail check: lists rows that join differently spelled names, so a new chart's merges get a look.
