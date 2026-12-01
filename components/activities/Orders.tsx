@@ -2,10 +2,11 @@
 
 import { useRef, useState } from "react";
 import { useSim, addOrder, removeOrder, signOrders, updateOrder } from "@/lib/store";
+import { COMMON_ORDERS } from "./commonOrders";
 
 type OrderType = "lab" | "med" | "imaging" | "referral" | "procedure";
 
-interface CatalogItem {
+export interface CatalogItem {
   name: string;
   short: string;
   type: OrderType;
@@ -282,7 +283,7 @@ const ORDER_CATALOG: CatalogItem[] = [
   { name: "Naltrexone (ReVia) 50 mg PO tablet", short: "Naltrexone ReVia opioid antagonist tablet", type: "med", fav: false, indication: "Alcohol use disorder — anti-craving (opioid antagonist; usual maintenance strength)" },
   { name: "Acamprosate (Campral) 333 mg PO delayed-release tablet", short: "Acamprosate Campral delayed release tablet", type: "med", fav: false, indication: "Alcohol use disorder — anti-craving (renally cleared; no opioid clearance required)" },
   { name: "Disulfiram (Antabuse) 250 mg PO tablet", short: "Disulfiram Antabuse tablet", type: "med", fav: false, indication: "Alcohol use disorder — aversive agent (not first-line; requires established abstinence and supervision)" },
-  { name: "Pneumococcal Vaccine PCV20", short: "Pneumovax", type: "med", fav: false, indication: "Age 65+ / CKD" },
+  { name: "Pneumococcal Vaccine PCV20", short: "Prevnar 20 PCV20 pneumococcal conjugate vaccine pneumonia", type: "med", fav: false, indication: "Age 65+ / CKD" },
   // Antihistamines (urticaria / allergic rhinitis). Deliberately labelled with dose but NO frequency: the
   // scheduled-vs-PRN decision and any dose escalation are the clinician's, documented in the note.
   { name: "Fexofenadine (Allegra) 180 mg PO tablet", short: "Fexofenadine Allegra antihistamine", type: "med", fav: false, indication: "Urticaria / allergic rhinitis (2nd-generation)" },
@@ -635,6 +636,9 @@ const ORDER_CATALOG: CatalogItem[] = [
   { name: "Urology Clinic Referral", short: "Urology urologist genitourinary male sexual dysfunction erectile consult referral", type: "referral", fav: false, indication: "Genitourinary complaint or sexual dysfunction refractory to first-line therapy — urology evaluation" },
 ];
 
+// Common outpatient orders come after ORDER_CATALOG, so on a search tie an entry above still ranks first.
+const ALL_ORDERS: CatalogItem[] = [...ORDER_CATALOG, ...COMMON_ORDERS];
+
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
 
 // Token-based match (like a production order search): rank catalog items by how many query WORDS appear in the
@@ -643,7 +647,7 @@ const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(
 function searchOrders(q: string): CatalogItem[] {
   const toks = q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
   if (!toks.length) return [];
-  return ORDER_CATALOG.map((o) => {
+  return ALL_ORDERS.map((o) => {
     const hay = `${o.name} ${o.short}`.toLowerCase();
     return { o, hits: toks.filter((t) => hay.includes(t)).length };
   })
