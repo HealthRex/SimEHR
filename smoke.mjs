@@ -139,6 +139,27 @@ await page.evaluate(() => window.SimEHR.signOrders());
 const signed = await page.evaluate(() => window.SimEHR.getState().orders.filter((o) => o.status === "signed").length);
 assert(signed === 1, `signOrders() signs the pending order (${signed} signed)`);
 
+// 6b. A signed order can be discontinued with a reason; it keeps its row and no longer counts as signed.
+await page.locator('[data-testid="order-search"]').fill("");
+await page.locator('[data-testid="order-search"]').pressSequentially("lipid panel");
+await (await page.waitForSelector('[data-testid="order-result-lipid-panel"]')).click();
+await page.click('[data-testid="btn-sign-orders"]');
+const dcId = await page.evaluate(() => window.SimEHR.getState().orders.find((o) => o.name === "Lipid Panel")?.id);
+await page.click(`[data-testid="order-dc-${dcId}"]`);
+await page.waitForSelector('[data-testid="dc-order-modal"]');
+assert(await page.isDisabled('[data-testid="dc-order-accept"]'), "Accept stays disabled until a reason is chosen");
+await page.click('[data-testid="dc-order-reason-entered-in-error"]');
+await page.fill('[data-testid="dc-order-comment"]', "Smoke test");
+await page.click('[data-testid="dc-order-accept"]');
+const dc = await page.evaluate((id) => window.SimEHR.getState().orders.find((o) => o.id === id), dcId);
+assert(dc?.status === "discontinued" && dc?.dcReason === "Entered in Error" && dc?.dcComment === "Smoke test",
+  `discontinuing keeps the order with its status, reason and comment (${dc?.status}, ${dc?.dcReason}, ${dc?.dcComment})`);
+assert(await page.isVisible(`[data-testid="order-cart-item-${dcId}"] .pill-status.dc`), "the discontinued order stays in the list, marked discontinued");
+await page.evaluate(() => window.SimEHR.signOrders());
+assert((await page.evaluate((id) => window.SimEHR.getState().orders.find((o) => o.id === id)?.status, dcId)) === "discontinued",
+  "signing again does not re-sign a discontinued order");
+assert((await page.evaluate(() => window.SimEHR.getAuditLog().map((e) => e.action))).includes("discontinue_order"), "audit log records discontinue_order");
+
 // 7. Clinical Notes: the exam picker toggle and the saved assessment
 await page.click('[data-testid="tab-notewriter"]');
 await page.click('[data-testid="nw-toggle-exam"]');

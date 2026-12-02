@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useSim, addOrder, removeOrder, signOrders, updateOrder } from "@/lib/store";
+import { useSim, addOrder, removeOrder, signOrders, updateOrder, openModal } from "@/lib/store";
 import { COMMON_ORDERS } from "./commonOrders";
 
 type OrderType = "lab" | "med" | "imaging" | "referral" | "procedure";
@@ -636,7 +636,8 @@ const ORDER_CATALOG: CatalogItem[] = [
   { name: "Urology Clinic Referral", short: "Urology urologist genitourinary male sexual dysfunction erectile consult referral", type: "referral", fav: false, indication: "Genitourinary complaint or sexual dysfunction refractory to first-line therapy — urology evaluation" },
 ];
 
-// Common outpatient orders come after ORDER_CATALOG, so on a search tie an entry above still ranks first.
+// Common outpatient orders come after ORDER_CATALOG. Search ranks by hits, then by shorter name, so an entry
+// above wins only an exact tie; for a short query a shorter new name can push an entry above out of the top 10.
 const ALL_ORDERS: CatalogItem[] = [...ORDER_CATALOG, ...COMMON_ORDERS];
 
 const slug = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/(^-|-$)/g, "");
@@ -741,13 +742,14 @@ export default function Orders() {
             ) : (
               <>
                 {orders.map((o) => (
-                  <div key={o.id} className="cart-item" data-testid={`order-cart-item-${o.id}`}>
+                  <div key={o.id} className={"cart-item" + (o.status === "discontinued" ? " dc" : "")} data-testid={`order-cart-item-${o.id}`}>
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div className="name">{o.name}</div>
                       <div className="meta">
                         {(o.type ?? "").toUpperCase()}
                         {o.indication ? " · " + o.indication : ""}
                         {o.sig && o.status !== "pending" ? " · Sig: " + o.sig : ""}
+                        {o.status === "discontinued" ? ` · Discontinued: ${o.dcReason ?? ""}${o.dcComment ? ` (${o.dcComment})` : ""}` : ""}
                       </div>
                       {o.type === "med" && o.status === "pending" && (
                         <div className="med-sig" data-testid={`order-sig-${o.id}`}>
@@ -786,8 +788,15 @@ export default function Orders() {
                           ✕
                         </button>
                       </span>
+                    ) : o.status === "discontinued" ? (
+                      <span className="pill-status dc">discontinued</span>
                     ) : (
-                      <span className="pill-status signed active">✓ {o.status}</span>
+                      <span>
+                        <span className="pill-status signed active">✓ {o.status}</span>{" "}
+                        <button className="btn tiny" data-testid={`order-dc-${o.id}`} onClick={() => openModal("dcorder", o.id)}>
+                          Discontinue
+                        </button>
+                      </span>
                     )}
                   </div>
                 ))}

@@ -748,6 +748,9 @@
   .btn.primary:hover { background: var(--ehr-blue-dk); }
   .btn.tiny { padding: 1px 7px; font-size: 10px; }
   .btn.danger { color: var(--alert-red); }
+  /* Scoped to dialog footers (the Cancel Order Accept button), so existing disabled buttons look as before. */
+  .modal-footer .btn:disabled, .modal-footer .btn:disabled:hover { opacity: 0.5; cursor: default; }
+  .modal-footer .btn.primary:disabled:hover { background: linear-gradient(180deg, #1c83c7, #0e6ba8); }
   .btn.macro-play { color: var(--ok-green); font-weight: 600; }
 
   .demo-grid {
@@ -813,6 +816,11 @@
   }
   .cart-item .name { font-weight: 600; }
   .cart-item .meta { font-size: 10px; color: var(--text-muted); }
+  .cart-item.dc .name { color: var(--text-muted); }
+  .modal-body .dc-order-name { font-size: 13px; font-weight: 700; color: var(--link); margin-bottom: 4px; }
+  .modal-body .req { color: var(--alert-red); }
+  .modal-body .dc-reason { display: flex; align-items: center; gap: 6px; margin: 3px 0; font-size: 11.5px; color: var(--text); cursor: pointer; }
+  .modal-body textarea { font: inherit; }
 
   /* =============================================================
      11. MAR
