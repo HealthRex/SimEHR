@@ -9,7 +9,7 @@ import type { Case, Medication, Order, Problem, AuditEntry } from "./types";
 import { NORMAL_DEFAULTS } from "./noteTemplate";
 
 export interface Modal {
-  type: "advisory" | "signvisit" | "signresult" | "menu" | "report";
+  type: "advisory" | "signvisit" | "signresult" | "menu" | "report" | "dcorder";
   kind?: string | null;
 }
 
@@ -301,6 +301,19 @@ export function signOrders(actor = "human") {
     return { orders };
   });
   log(actor, "sign_orders", `${n} signed`);
+}
+
+/** Discontinue a signed order. As in production EHRs the order is not deleted: it keeps its row with
+ *  status "discontinued" and the reason, and order checks, which count signed orders only, stop counting it. */
+export function discontinueOrder(id: string, reason: string, comment = "", actor = "human") {
+  const o = state.orders.find((x) => x.id === id);
+  if (!o || o.status !== "signed" || !reason.trim()) return;
+  const note = comment.trim();
+  set((s) => ({
+    orders: s.orders.map((x) => (x.id === id ? { ...x, status: "discontinued", dcReason: reason, dcComment: note || undefined } : x)),
+    modal: null,
+  }));
+  log(actor, "discontinue_order", `${id} ${o.name}: ${reason}${note ? ` (${note})` : ""}`);
 }
 
 export function addMed(m: Partial<Medication>, actor = "human") {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useSim, closeModal, respondAdvisory, signVisit, advisoryId } from "@/lib/store";
+import { useState } from "react";
+import { useSim, closeModal, respondAdvisory, signVisit, advisoryId, discontinueOrder } from "@/lib/store";
 import { noteWhen } from "@/lib/types";
 import { cardOrders, imagingNotes, labOrders, otherOrders, procOrders, radOrders, referralOrders } from "@/lib/projections";
 import CRLabReport from "@/components/activities/CRLabReport";
@@ -172,6 +173,53 @@ function ReportModal({ kind }: { kind: string }) {
   );
 }
 
+// Discontinuing a signed order, modeled on the production Cancel Order dialog: a reason is required, a comment
+// is optional, and Accept discontinues. The other button says Close, not Cancel, so that under a "Cancel Order"
+// title it cannot be read as the button that cancels the order. Reason lists are organization-specific; this one is synthetic.
+// The reasons are radio buttons, not a <select>: a native select's option list is not in a headless
+// screenshot, so a computer-use agent could not see the choices and Accept would stay disabled.
+const DC_REASONS = ["Entered in Error", "Duplicate Order", "Change in Plan of Care", "Patient Declined", "Other"];
+const reasonId = (r: string) => r.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+
+function DiscontinueOrderModal({ id }: { id: string }) {
+  const order = useSim((s) => s.orders.find((o) => o.id === id));
+  const [reason, setReason] = useState("");
+  const [comment, setComment] = useState("");
+  if (!order) return null;
+  return (
+    <div className="modal" id="modal-content" data-testid="dc-order-modal">
+      <div className="modal-header">
+        <span>Cancel Order</span>
+        <span className="x" onClick={closeModal}>✕</span>
+      </div>
+      <div className="modal-body">
+        <div className="dc-order-name">{order.name}</div>
+        <label id="dc-order-reason-label">
+          Reason for canceling <span className="req">*</span>
+        </label>
+        <div role="radiogroup" aria-labelledby="dc-order-reason-label" data-testid="dc-order-reason">
+          {DC_REASONS.map((r) => (
+            <label key={r} className="dc-reason">
+              <input type="radio" name="dc-order-reason" data-testid={`dc-order-reason-${reasonId(r)}`} checked={reason === r} onChange={() => setReason(r)} />
+              {r}
+            </label>
+          ))}
+        </div>
+        <label htmlFor="dc-order-comment">Comments</label>
+        <textarea id="dc-order-comment" data-testid="dc-order-comment" rows={3} style={{ width: "100%" }} value={comment} onChange={(e) => setComment(e.target.value)} />
+      </div>
+      <div className="modal-footer">
+        <button className="btn" data-testid="dc-order-close" onClick={closeModal}>
+          Close
+        </button>
+        <button className="btn primary" data-testid="dc-order-accept" disabled={!reason} onClick={() => discontinueOrder(id, reason, comment, "human")}>
+          Accept
+        </button>
+      </div>
+    </div>
+  );
+}
+
 export default function ModalHost() {
   const modal = useSim((s) => s.modal);
   if (!modal) return null;
@@ -181,6 +229,7 @@ export default function ModalHost() {
       {modal.type === "report" && <ReportModal kind={modal.kind ?? ""} />}
       {modal.type === "signvisit" && <SignVisitModal />}
       {modal.type === "signresult" && <SignResultModal />}
+      {modal.type === "dcorder" && <DiscontinueOrderModal key={modal.kind ?? ""} id={modal.kind ?? ""} />}
     </div>
   );
 }

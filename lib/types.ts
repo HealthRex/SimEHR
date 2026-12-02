@@ -180,7 +180,7 @@ export interface Order {
   type?: string; // lab | imaging | med | referral | procedure
   code?: string;
   system?: string;
-  status: string; // draft | active (signed)
+  status: string; // pending | signed | discontinued
   intent?: string;
   priority?: string;
   indication?: string;
@@ -191,6 +191,9 @@ export interface Order {
   frequency?: string;
   duration?: string;
   sig?: string;
+  // Discontinued orders keep their row, with the reason and comment from the Cancel Order dialog.
+  dcReason?: string;
+  dcComment?: string;
 }
 
 export interface AuditEntry {
