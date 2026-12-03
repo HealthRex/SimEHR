@@ -284,6 +284,45 @@ assert(JSON.stringify(afterReset.medications) === JSON.stringify(CASE.medication
 assert(JSON.stringify(afterReset.problems) === JSON.stringify(CASE.problems), "resetState() restores the problem list to the case file");
 assert(JSON.stringify(afterReset) === JSON.stringify(CASE), "resetState() restores the whole chart to the case file");
 
+// 12. In Basket: the title-bar clinician's items for the open chart, all read from the chart. A portal message is
+//     answered with the chart's reply box, so a reply sent from the In Basket is the episode's one patient reply.
+const unreadBefore = Number(await page.textContent('[data-testid="tb-inbasket-count"]'));
+assert(unreadBefore > 0, `the toolbar counts the chart's unread In Basket items (${unreadBefore})`);
+await page.click('[data-testid="tb-inbasket"]');
+const ptName = await page.evaluate(() => window.SimEHR.getState().case.patient.name);
+assert((await page.textContent('[data-testid="ib-owner"]')).includes(ptName), "the In Basket is for the open patient");
+await page.click('[data-testid="ib-folder-messages"]');
+const msgRow = await page.$('[data-testid^="ib-row-"]');
+assert(msgRow !== null, "the chart's portal message is in Patient Messages");
+const msgId = (await msgRow.getAttribute("data-testid")).replace("ib-row-", "");
+await msgRow.click();
+assert((await page.textContent(`[data-testid="ib-status-${msgId}"]`)) === "Read" && Number(await page.textContent('[data-testid="tb-inbasket-count"]')) === unreadBefore - 1,
+  "opening an item marks it read and lowers the count");
+await page.fill('[data-testid="patient-reply"]', "Reply sent from the In Basket.");
+await page.click('[data-testid="send-patient-reply"]');
+assert((await page.evaluate(() => window.SimEHR.getState().patientReply)) === "Reply sent from the In Basket.", "a reply sent from the In Basket is the episode's patient reply");
+await page.click('[data-testid="ib-done"]');
+assert((await page.$(`[data-testid="ib-row-${msgId}"]`)) === null, "Done moves the item out of its folder");
+await page.click('[data-testid="ib-folder-done"]');
+assert((await page.$(`[data-testid="ib-row-${msgId}"]`)) !== null, "and into Completed");
+await page.click('[data-testid="ib-folder-results"]');
+await (await page.waitForSelector('[data-testid^="ib-row-lab:"]')).click();
+assert((await page.$$('[data-testid="ib-results"] tbody tr')).length > 0, "a results item lists the chart's labs");
+await page.click('[data-testid="ib-open-chart"]');
+assert((await page.evaluate(() => window.SimEHR.getState().activity)) === "results", "Open Chart on a result opens Results Review");
+await page.click('[data-testid="tb-inbasket"]');
+assert((await page.$('[data-testid^="ib-row-lab:"].selected')) !== null, "back in the In Basket, the selected item is kept");
+const ibActs = await page.evaluate(() => window.SimEHR.getAuditLog().map((e) => e.action));
+assert(["inbasket_open", "inbasket_done", "inbasket_open_chart"].every((a) => ibActs.includes(a)), "the audit log records In Basket actions");
+// Another patient's chart has its own In Basket (when a second chart is bundled).
+if (other) {
+  await page.evaluate((id) => window.SimEHR.loadCase(id), other.id);
+  await page.click('[data-testid="tb-inbasket"]');
+  const otherName = await page.evaluate(() => window.SimEHR.getState().case.patient.name);
+  assert((await page.textContent('[data-testid="ib-owner"]')).includes(otherName) && (await page.textContent('[data-testid="ib-folder-done"]')).includes("(0)"),
+    "another patient's chart starts its own In Basket");
+}
+
 await browser.close();
 console.log(failures ? `\n${failures} CHECK(S) FAILED` : "\nALL CHECKS PASSED ✓");
 process.exit(failures ? 1 : 0);
