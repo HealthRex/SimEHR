@@ -1195,9 +1195,30 @@
 /* Report viewer: a Chart Review row's report at full size (double-click). */
 .modal.report { width: 980px; max-width: 94vw; }
 .modal.report .modal-body { padding: 6px 16px 14px 16px; font-size: 11px; max-height: 72vh; }
-/* Medication sig row in the order cart. */
-.med-sig { display: flex; gap: 4px; margin-top: 4px; }
-.med-sig input, .med-sig select { flex: 1; min-width: 0; font-size: 11px; padding: 2px 4px; border: 1px solid #b8c4cf; border-radius: 2px; background: #fff; }
+/* Order composer: one pending order's details, opened when the order is added or its name is clicked in the list.
+   Each field is a text box with its common values as quick buttons beside it; the selected value's button is blue. */
+.order-composer { margin-top: 12px; max-width: 860px; border: 1px solid var(--ehr-blue); background: #fff; }
+.order-composer .oc-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; background: var(--ehr-blue); color: #fff; font-weight: 600; }
+.order-composer .oc-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order-composer .oc-actions { display: flex; gap: 4px; flex-shrink: 0; }
+.order-composer .oc-btn { font-size: 11px; padding: 2px 8px; border: 1px solid #b8c4cf; border-radius: 2px; background: #fff; color: #1d3c5c; cursor: pointer; }
+.order-composer .oc-btn:hover { background: var(--ehr-blue-bg); }
+.order-composer .oc-body { padding: 6px 10px; }
+.order-composer .oc-row { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; padding: 3px 0; }
+.order-composer .oc-l { width: 104px; flex-shrink: 0; font-size: 11px; color: #3b4a5a; }
+.order-composer .oc-row input { width: 150px; margin-right: 4px; font-size: 11px; padding: 2px 4px; border: 1px solid #b8c4cf; border-radius: 2px; background: #fff; }
+.order-composer .oc-row input.wide { width: 440px; }
+.order-composer .qb { font-size: 11px; padding: 2px 7px; border: 1px solid #b8c4cf; border-radius: 2px; background: #f3f5f8; color: #1d2b3a; cursor: pointer; }
+.order-composer .qb:hover { background: var(--ehr-blue-bg); }
+.order-composer .qb.on { background: var(--ehr-blue); border-color: var(--ehr-blue); color: #fff; }
+.order-composer .oc-foot { display: flex; justify-content: flex-end; gap: 4px; padding: 4px 8px; border-top: 1px solid #e3e7ec; background: #f6f8fa; }
+/* The order list beside it: a pending order's name reopens the composer; the summary line shows its details. */
+.cart-item .name.link { display: block; padding: 0; border: none; background: none; font: inherit; font-weight: 600; color: var(--ehr-blue-dk); text-align: left; cursor: pointer; }
+.cart-item .name.link:hover { text-decoration: underline; }
+.cart-item.editing { background: var(--ehr-blue-bg); }
+.cart-item .summary { font-size: 11px; color: #2b3a48; }
+.cart-foot { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 8px; padding-left: 8px; }
+.cart-foot .rx-pharm { font-size: 10.5px; color: var(--text-muted); }
 .notif-pop .ni.done .nt { color: var(--text-muted); }
 .notif-pop .na { display: flex; gap: 12px; margin-top: 2px; font-size: 10.5px; }
 .notif-pop .na .ack { color: var(--ok-green); }

@@ -122,29 +122,67 @@ await (await page.waitForSelector('[data-testid^="pl-dx-result-"]')).click();
 assert(/^[A-Z]\d/.test(await page.inputValue('[data-testid="pl-add-code"]')), "diagnosis search fills the ICD-10 code");
 await page.click('[data-testid="pl-add-cancel"]');
 
-// 6. Orders: search-as-you-type, sig fields, signing
+// 6. Orders: search-as-you-type; picking an order opens its composer (fields with quick buttons); signing
 await page.click('[data-testid="tab-orders"]');
 await page.locator('[data-testid="order-search"]').pressSequentially("empagliflozin");
 await (await page.waitForSelector('[data-testid^="order-result-"]')).click();
-const sigRow = await page.$('[data-testid^="order-sig-"]');
-assert(sigRow !== null, "a medication order gets dose / route / frequency / duration fields");
-if (sigRow) {
-  const sigId = (await sigRow.getAttribute("data-testid")).replace("order-sig-", "");
+const composer = await page.$('[data-testid^="order-composer-"]');
+assert(composer !== null, "picking a medication opens its order composer");
+const lastEdit = () => page.evaluate(() => window.SimEHR.getAuditLog().filter((e) => e.action === "edit_order").at(-1)?.detail ?? "");
+const orderById = (id) => page.evaluate((x) => window.SimEHR.getState().orders.find((o) => o.id === x), id);
+if (composer) {
+  const sigId = (await composer.getAttribute("data-testid")).replace("order-composer-", "");
   await page.fill(`[data-testid="order-dose-${sigId}"]`, "10 mg");
-  await page.selectOption(`[data-testid="order-sig-${sigId}"] select >> nth=0`, "PO");
-  const sig = await page.evaluate((id) => window.SimEHR.getState().orders.find((o) => o.id === id)?.sig, sigId);
-  assert(sig === "10 mg PO", `the sig is stored on the order (${sig})`);
+  // Each field's common values are quick buttons beside it, all on screen; a click fills the field.
+  await page.click(`[data-testid="order-route-${sigId}-oral"]`);
+  await page.click(`[data-testid="order-frequency-${sigId}-daily"]`);
+  await page.fill(`[data-testid="order-quantity-${sigId}"]`, "30 tablets");
+  await page.click(`[data-testid="order-refills-${sigId}-2"]`);
+  await page.click('[data-testid="composer-accept"]');
+  assert((await page.$('[data-testid^="order-composer-"]')) === null, "Accept closes the composer");
+  const o = await orderById(sigId);
+  assert(o?.sig === "10 mg Oral DAILY" && o?.quantity === "30 tablets" && o?.refills === "2",
+    `the sig, quantity and refills are stored on the order (${o?.sig}; ${o?.quantity}; ${o?.refills})`);
+  const edit = await lastEdit();
+  assert(edit.endsWith(": 10 mg Oral DAILY, Disp-30 tablets, R-2"), `the audit log records the edited fields (${edit})`);
+  const summary = await page.textContent(`[data-testid="order-summary-${sigId}"]`);
+  assert(summary === "10 mg Oral DAILY, Disp-30 tablets, R-2", `the order list shows the summary line (${summary})`);
+  // The order's name reopens its composer; Cancel restores the fields it opened with and keeps the order.
+  await page.click(`[data-testid="order-edit-${sigId}"]`);
+  await page.click(`[data-testid="order-refills-${sigId}-0"]`);
+  await page.click('[data-testid="composer-cancel"]');
+  const back = await orderById(sigId);
+  assert(back?.refills === "2" && back?.status === "pending", `Cancel restores the fields and keeps the order (refills ${back?.refills})`);
 }
 await page.evaluate(() => window.SimEHR.signOrders());
 const signed = await page.evaluate(() => window.SimEHR.getState().orders.filter((o) => o.status === "signed").length);
 assert(signed === 1, `signOrders() signs the pending order (${signed} signed)`);
 
+// 6a. An imaging order's composer has Expected Date, Priority and Reason for Exam. Signing with it open keeps its edits.
+await page.locator('[data-testid="order-search"]').fill("");
+await page.locator('[data-testid="order-search"]').pressSequentially("x-ray knee");
+await (await page.waitForSelector('[data-testid="order-result-x-ray-knee-3-views"]')).click();
+const kneeId = await page.evaluate(() => window.SimEHR.getState().orders.find((o) => o.name === "X-ray Knee, 3 views")?.id);
+await page.click(`[data-testid="order-expected-${kneeId}-today"]`);
+await page.click(`[data-testid="order-priority-${kneeId}-stat"]`);
+await page.fill(`[data-testid="order-reason-${kneeId}"]`, "Knee pain after a fall");
+await page.click('[data-testid="btn-sign-orders"]');
+assert((await lastEdit()) === "X-ray Knee, 3 views: Expected: Today, STAT, Reason for Exam: Knee pain after a fall", `the audit log records the order details (${await lastEdit()})`);
+const knee = await orderById(kneeId);
+const kneeSummary = await page.textContent(`[data-testid="order-summary-${kneeId}"]`);
+assert(knee?.status === "signed" && kneeSummary === "Expected: Today, STAT, Reason for Exam: Knee pain after a fall",
+  `the signed order shows its details (${knee?.status}: ${kneeSummary})`);
+assert((await page.$('[data-testid^="order-composer-"]')) === null && (await page.$(`[data-testid="order-edit-${kneeId}"]`)) === null,
+  "signing closes the composer, and a signed order cannot be edited");
+
 // 6b. A signed order can be discontinued with a reason; it keeps its row and no longer counts as signed.
 await page.locator('[data-testid="order-search"]').fill("");
 await page.locator('[data-testid="order-search"]').pressSequentially("lipid panel");
 await (await page.waitForSelector('[data-testid="order-result-lipid-panel"]')).click();
-await page.click('[data-testid="btn-sign-orders"]');
 const dcId = await page.evaluate(() => window.SimEHR.getState().orders.find((o) => o.name === "Lipid Panel")?.id);
+assert((await page.$(`[data-testid="order-priority-${dcId}-stat"]`)) !== null && (await page.$(`[data-testid="order-priority-${dcId}-expedite"]`)) === null &&
+  (await page.$(`[data-testid="order-reason-${dcId}"]`)) === null, "a lab order's composer has Routine / STAT priorities and no Reason for Exam");
+await page.click('[data-testid="btn-sign-orders"]');
 await page.click(`[data-testid="order-dc-${dcId}"]`);
 await page.waitForSelector('[data-testid="dc-order-modal"]');
 assert(await page.isDisabled('[data-testid="dc-order-accept"]'), "Accept stays disabled until a reason is chosen");

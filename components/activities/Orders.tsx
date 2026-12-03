@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { useSim, addOrder, removeOrder, signOrders, updateOrder, openModal } from "@/lib/store";
+import { useSim, getState, addOrder, removeOrder, signOrders, updateOrder, openModal, orderSummary } from "@/lib/store";
+import type { Order } from "@/lib/types";
 import { COMMON_ORDERS } from "./commonOrders";
 
 type OrderType = "lab" | "med" | "imaging" | "referral" | "procedure";
@@ -658,30 +659,163 @@ function searchOrders(q: string): CatalogItem[] {
     .map((x) => x.o);
 }
 
+// The order composer's quick buttons, as in a production outpatient composer: each field is a text box (free text
+// allowed) with its common values as buttons beside it, so every choice is on screen without opening a list.
+const ROUTES = ["Oral", "Intravenous", "Intramuscular", "Subcutaneous", "Topical", "Inhalation"];
+const FREQUENCIES = ["DAILY", "2 TIMES DAILY", "3 TIMES DAILY", "NIGHTLY", "Q8H", "WEEKLY"];
+const DURATIONS = ["3 days", "7 days", "10 days", "14 days", "1 year"];
+const REFILLS = ["0", "1", "2", "3", "11"];
+const EXPECTED = ["Today", "Tomorrow", "1 Week", "2 Weeks", "1 Month", "3 Months", "6 Months"];
+const LAB_PRIORITIES = ["Routine", "STAT"];
+const IMAGING_PRIORITIES = ["STAT", "Expedite", "Routine", "Timed"];
+
+// Medication, lab and imaging orders have a composer; referrals and procedures have no detail fields. Imaging has
+// no laterality or contrast field: as in production catalogs, the side and the contrast are part of the order's name.
+const hasComposer = (type?: string) => type === "med" || type === "lab" || type === "imaging";
+
+// The fields the composer edits. Cancel puts them back as they were when the composer opened.
+const COMPOSER_FIELDS = ["dose", "route", "frequency", "duration", "quantity", "refills", "expected", "priority", "reason"] as const;
+type ComposerKey = (typeof COMPOSER_FIELDS)[number];
+const fieldsOf = (o: Order) => Object.fromEntries(COMPOSER_FIELDS.map((k) => [k, o[k]])) as Partial<Order>;
+
+// One row of the composer: caption, text box, quick buttons. A button fills the box and commits.
+function ComposerField(p: { label: string; testid: string; value?: string; buttons?: string[]; placeholder?: string; wide?: boolean; onChange: (v: string) => void; onCommit: () => void }) {
+  const on = (v: string) => (p.value ?? "").trim().toLowerCase() === v.toLowerCase();
+  return (
+    <div className="oc-row">
+      <label className="oc-l" htmlFor={p.testid}>
+        {p.label}:
+      </label>
+      <input
+        id={p.testid}
+        data-testid={p.testid}
+        className={p.wide ? "wide" : undefined}
+        placeholder={p.placeholder}
+        value={p.value ?? ""}
+        autoComplete="off"
+        onChange={(e) => p.onChange(e.target.value)}
+        onBlur={p.onCommit}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") p.onCommit();
+        }}
+      />
+      {p.buttons?.map((v) => (
+        <button
+          key={v}
+          type="button"
+          className={"qb" + (on(v) ? " on" : "")}
+          data-testid={`${p.testid}-${slug(v)}`}
+          onClick={() => {
+            p.onChange(v);
+            p.onCommit();
+          }}
+        >
+          {v}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+// The composer for one pending order. Edits apply to the order as they are made, so Sign Orders signs what is on
+// screen. Accept closes the composer; Cancel restores the fields it opened with, and does not remove the order.
+function OrderComposer(p: { o: Order; edit: (patch: Partial<Order>) => void; commit: () => void; onAccept: () => void; onCancel: () => void }) {
+  const { o } = p;
+  const field = (label: string, key: ComposerKey, more: { buttons?: string[]; placeholder?: string; wide?: boolean } = {}) => (
+    <ComposerField label={label} testid={`order-${key}-${o.id}`} value={o[key]} onChange={(v) => p.edit({ [key]: v } as Partial<Order>)} onCommit={p.commit} {...more} />
+  );
+  const actions = (suffix: string) => (
+    <>
+      <button type="button" className="oc-btn" data-testid={`composer-accept${suffix}`} onClick={p.onAccept}>
+        ✔ Accept
+      </button>
+      <button type="button" className="oc-btn" data-testid={`composer-cancel${suffix}`} onClick={p.onCancel}>
+        ✖ Cancel
+      </button>
+    </>
+  );
+  return (
+    <div className="order-composer" data-testid={`order-composer-${o.id}`}>
+      <div className="oc-head">
+        <span className="oc-title">{o.name}</span>
+        <span className="oc-actions">{actions("-top")}</span>
+      </div>
+      <div className="oc-body">
+        {o.type === "med" ? (
+          <>
+            {field("Dose", "dose", { placeholder: "e.g. 500 mg" })}
+            {field("Route", "route", { buttons: ROUTES })}
+            {field("Frequency", "frequency", { buttons: FREQUENCIES })}
+            {field("Duration", "duration", { buttons: DURATIONS })}
+            {field("Quantity", "quantity", { placeholder: "e.g. 30 tablets" })}
+            {field("Refills", "refills", { buttons: REFILLS })}
+          </>
+        ) : (
+          <>
+            {field("Expected Date", "expected", { buttons: EXPECTED })}
+            {field("Priority", "priority", { buttons: o.type === "imaging" ? IMAGING_PRIORITIES : LAB_PRIORITIES })}
+            {o.type === "imaging" && field("Reason for Exam", "reason", { wide: true })}
+          </>
+        )}
+      </div>
+      <div className="oc-foot">{actions("")}</div>
+    </div>
+  );
+}
+
 export default function Orders() {
   const c = useSim((s) => s.caseData);
   const orders = useSim((s) => s.orders);
   const [query, setQuery] = useState("");
   const [open, setOpen] = useState(false);
-  const committedSig = useRef<Record<string, string>>({}); // last sig written to the audit log, per order
+  const committed = useRef<Record<string, string>>({}); // what the audit log last recorded, per order
+  const [composerId, setComposerId] = useState<string | null>(null);
+  const opened = useRef<Partial<Order>>({}); // the composer's fields when it opened, for Cancel
   if (!c) return null;
 
-  // Leaving a sig text field writes one audit entry when the sig changed since the last entry.
-  const commitSig = (id: string) => {
-    const o = orders.find((x) => x.id === id);
-    const sig = o?.sig ?? "";
-    if (sig !== (committedSig.current[id] ?? "")) {
-      committedSig.current[id] = sig;
+  // Typing updates the order silently; a quick button or leaving a field writes one audit entry when the order's
+  // fields changed since the last entry. Reads the store directly, since a button commits in the same event.
+  const edit = (id: string, patch: Partial<Order>) => updateOrder(id, patch, "human", false);
+  const commit = (id: string) => {
+    const o = getState().orders.find((x) => x.id === id);
+    if (!o) return; // removed while a field had focus
+    const text = orderSummary(o);
+    if (text !== (committed.current[id] ?? "")) {
+      committed.current[id] = text;
       updateOrder(id, {}, "human", true);
     }
   };
 
+  // One composer at a time, as in production: opening another order's composer keeps the first one's edits.
+  const openComposer = (id: string) => {
+    if (composerId && composerId !== id) commit(composerId);
+    const o = getState().orders.find((x) => x.id === id);
+    if (!o) return;
+    opened.current = fieldsOf(o);
+    setComposerId(id);
+  };
+  const accept = () => {
+    if (composerId) commit(composerId);
+    setComposerId(null);
+  };
+  const cancel = () => {
+    if (composerId) {
+      edit(composerId, opened.current);
+      commit(composerId);
+    }
+    setComposerId(null);
+  };
+  const composing = orders.find((o) => o.id === composerId && o.status === "pending");
+  const pending = orders.filter((o) => o.status === "pending").length;
+
   const results = searchOrders(query);
 
+  // As in production, picking an order adds it and opens its composer.
   function pick(item: CatalogItem) {
-    addOrder({ name: item.name, type: item.type, indication: item.indication }, "human");
+    const id = addOrder({ name: item.name, type: item.type, indication: item.indication }, "human");
     setQuery("");
     setOpen(false);
+    if (hasComposer(item.type)) openComposer(id);
   }
 
   return (
@@ -734,6 +868,10 @@ export default function Orders() {
           ⭐ = in your preference list · completion-matched
         </div>
 
+        {composing && (
+          <OrderComposer o={composing} edit={(patch) => edit(composing.id, patch)} commit={() => commit(composing.id)} onAccept={accept} onCancel={cancel} />
+        )}
+
         <div className="cart" data-testid="cart">
           <div className="cart-header">ORDERS FOR SIGNATURE ({orders.length})</div>
           <div>
@@ -742,38 +880,27 @@ export default function Orders() {
             ) : (
               <>
                 {orders.map((o) => (
-                  <div key={o.id} className={"cart-item" + (o.status === "discontinued" ? " dc" : "")} data-testid={`order-cart-item-${o.id}`}>
+                  <div
+                    key={o.id}
+                    className={"cart-item" + (o.status === "discontinued" ? " dc" : "") + (o.id === composing?.id ? " editing" : "")}
+                    data-testid={`order-cart-item-${o.id}`}
+                  >
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div className="name">{o.name}</div>
+                      {o.status === "pending" && hasComposer(o.type) ? (
+                        <button type="button" className="name link" data-testid={`order-edit-${o.id}`} title="Edit order details" onClick={() => openComposer(o.id)}>
+                          {o.name}
+                        </button>
+                      ) : (
+                        <div className="name">{o.name}</div>
+                      )}
                       <div className="meta">
                         {(o.type ?? "").toUpperCase()}
                         {o.indication ? " · " + o.indication : ""}
-                        {o.sig && o.status !== "pending" ? " · Sig: " + o.sig : ""}
                         {o.status === "discontinued" ? ` · Discontinued: ${o.dcReason ?? ""}${o.dcComment ? ` (${o.dcComment})` : ""}` : ""}
                       </div>
-                      {o.type === "med" && o.status === "pending" && (
-                        <div className="med-sig" data-testid={`order-sig-${o.id}`}>
-                          <input
-                            placeholder="Dose"
-                            data-testid={`order-dose-${o.id}`}
-                            value={o.dose ?? ""}
-                            onChange={(e) => updateOrder(o.id, { dose: e.target.value }, "human", false)}
-                            onBlur={() => commitSig(o.id)}
-                          />
-                          <select value={o.route ?? ""} onChange={(e) => { updateOrder(o.id, { route: e.target.value }, "human", true); committedSig.current[o.id] = ""; }}>
-                            <option value="">Route</option>
-                            {["PO", "IV", "IM", "SC", "Topical", "Inhaled", "PR", "Ophthalmic", "Intranasal"].map((r) => <option key={r}>{r}</option>)}
-                          </select>
-                          <select value={o.frequency ?? ""} onChange={(e) => { updateOrder(o.id, { frequency: e.target.value }, "human", true); committedSig.current[o.id] = ""; }}>
-                            <option value="">Frequency</option>
-                            {["Once", "Daily", "BID", "TID", "QID", "QHS", "Every other day", "Weekly", "PRN"].map((f) => <option key={f}>{f}</option>)}
-                          </select>
-                          <input
-                            placeholder="Duration"
-                            value={o.duration ?? ""}
-                            onChange={(e) => updateOrder(o.id, { duration: e.target.value }, "human", false)}
-                            onBlur={() => commitSig(o.id)}
-                          />
+                      {orderSummary(o) && (
+                        <div className="summary" data-testid={`order-summary-${o.id}`}>
+                          {orderSummary(o)}
                         </div>
                       )}
                     </div>
@@ -800,13 +927,18 @@ export default function Orders() {
                     )}
                   </div>
                 ))}
-                <div style={{ marginTop: 8, display: "flex", gap: 6, justifyContent: "flex-end" }}>
+                <div className="cart-foot">
+                  {/* Production lists the patient's preferred pharmacy here; Demographics has none on file for any case. */}
+                  <span className="rx-pharm">℞ No preferred pharmacy</span>
                   <button
                     className="btn primary"
                     data-testid="btn-sign-orders"
-                    onClick={() => signOrders("human")}
+                    onClick={() => {
+                      accept(); // an open composer's edits are already on the order; record them and close it
+                      signOrders("human");
+                    }}
                   >
-                    ✔ Sign Orders
+                    ✔ Sign Orders ({pending})
                   </button>
                 </div>
               </>

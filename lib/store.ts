@@ -242,12 +242,14 @@ export function openReport(kind: string, actor = "human") {
 // (24 times) and which lets an action on one row address the other, since key is how it identifies rows.
 let _orderSeq = 0;
 
-export function addOrder(o: Partial<Order>, actor = "human") {
+/** Returns the new order's id. */
+export function addOrder(o: Partial<Order>, actor = "human"): string {
+  let id = "";
   set((s) => ({
     orders: [
       ...s.orders,
       {
-        id: "ord" + (_orderSeq = Math.max(_orderSeq + 1, s.orders.length + 1)),
+        id: (id = "ord" + (_orderSeq = Math.max(_orderSeq + 1, s.orders.length + 1))),
         status: "pending",
         intent: "order",
         datetime: now(),
@@ -257,6 +259,7 @@ export function addOrder(o: Partial<Order>, actor = "human") {
     ],
   }));
   log(actor, "add_order", `${o.type ?? ""} ${o.name ?? ""}`.trim());
+  return id;
 }
 
 export function removeOrder(id: string, actor = "human") {
@@ -264,8 +267,25 @@ export function removeOrder(id: string, actor = "human") {
   log(actor, "remove_order", id);
 }
 
-/** Edit a pending medication order's sig (dose / route / frequency / duration). Keystrokes update the
- *  store silently; `commit` (a select change, or leaving a text field) writes one audit entry. */
+/** An order's details as one summary line, in the order list's format: "10 mg Oral DAILY, Disp-30 tablets, R-2"
+ *  or "Expected: Today, STAT, Reason for Exam: knee pain". Empty when no detail is entered. */
+export function orderSummary(o: Order): string {
+  const f = (v: string | undefined, fmt: (x: string) => string) => (v?.trim() ? fmt(v.trim()) : "");
+  return [
+    o.sig ?? "",
+    f(o.quantity, (x) => `Disp-${x}`),
+    f(o.refills, (x) => `R-${x}`),
+    f(o.expected, (x) => `Expected: ${x}`),
+    f(o.priority, (x) => x),
+    f(o.reason, (x) => `Reason for Exam: ${x}`),
+  ]
+    .filter(Boolean)
+    .join(", ");
+}
+
+/** Edit a pending order's fields: a medication's sig (dose / route / frequency / duration), quantity and
+ *  refills, or a lab or imaging order's expected date, priority and reason. Keystrokes update the store
+ *  silently; `commit` (a quick button, or leaving a text field) writes one audit entry. */
 export function updateOrder(id: string, patch: Partial<Order>, actor = "human", commit = true) {
   set((s) => ({
     orders: s.orders.map((o) => {
@@ -277,7 +297,7 @@ export function updateOrder(id: string, patch: Partial<Order>, actor = "human", 
   }));
   if (commit) {
     const o = state.orders.find((x) => x.id === id);
-    log(actor, "edit_order", `${o?.name ?? id}: ${o?.sig ?? "—"}`);
+    log(actor, "edit_order", `${o?.name ?? id}: ${(o && orderSummary(o)) || "—"}`);
   }
 }
 
