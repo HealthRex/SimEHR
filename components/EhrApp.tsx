@@ -30,6 +30,7 @@ import ClinicalNotes from "@/components/activities/ClinicalNotes";
 import Flowsheets from "@/components/activities/Flowsheets";
 import PatientLists from "@/components/workbenches/PatientLists";
 import Schedule from "@/components/workbenches/Schedule";
+import InBasket from "@/components/workbenches/InBasket";
 import ModalHost from "@/components/ModalHost";
 
 const PANES: Record<string, React.ComponentType> = {
@@ -47,6 +48,7 @@ const PANES: Record<string, React.ComponentType> = {
 const WORKBENCHES: Record<string, React.ComponentType> = {
   "patient-lists": PatientLists,
   schedule: Schedule,
+  inbasket: InBasket,
 };
 
 const TITLES: Record<string, string> = {
@@ -61,9 +63,10 @@ const TITLES: Record<string, string> = {
   flowsheets: "Flowsheets",
   "patient-lists": "Patient Lists",
   schedule: "Schedule",
+  inbasket: "In Basket",
 };
 
-const WORKBENCH_IDS = new Set(["patient-lists", "schedule"]);
+const WORKBENCH_IDS = new Set(["patient-lists", "schedule", "inbasket"]);
 
 function NotPorted({ name }: { name: string }) {
   return (
@@ -115,7 +118,7 @@ export default function EhrApp({ autoload = true, installApi = true }: { autoloa
     );
   }
 
-  // Pre-chart workbenches (Patient Lists / Schedule): full-width, no patient context.
+  // Pre-chart workbenches (Patient Lists / Schedule / In Basket): full-width, no patient context.
   if (WORKBENCH_IDS.has(activity)) {
     const W = WORKBENCHES[activity];
     return (

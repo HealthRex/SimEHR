@@ -32,6 +32,11 @@ export interface SimState {
   searchOpen: boolean;
   audit: AuditEntry[];
   runId: string;
+  // In Basket for this chart, reset with the episode: the items opened and done, the open folder and item.
+  ibRead: Record<string, boolean>;
+  ibDone: Record<string, boolean>;
+  ibFolder: string;
+  ibSel: string | null;
 }
 
 // Opening a patient lands on Chart Review › Encounters (the
@@ -64,6 +69,10 @@ let state: SimState = {
   searchOpen: false,
   audit: [],
   runId: rid(),
+  ibRead: {},
+  ibDone: {},
+  ibFolder: "messages",
+  ibSel: null,
 };
 
 const listeners = new Set<() => void>();
@@ -83,7 +92,7 @@ export function log(actor: string, action: string, detail = "") {
   set((s) => ({ audit: [...s.audit, { ts: now(), actor, action, detail }] }));
 }
 
-const FRESH: Partial<SimState> = { orders: [], deliverable: "", noteDraft: "", patientReply: "", patientReplyDraft: "", noteExam: {}, advisoryResponses: [], visitSigned: false, modal: null, crNoteSel: null, alertsAcked: [], menuOpen: false, searchOpen: false };
+const FRESH: Partial<SimState> = { orders: [], deliverable: "", noteDraft: "", patientReply: "", patientReplyDraft: "", noteExam: {}, advisoryResponses: [], visitSigned: false, modal: null, crNoteSel: null, alertsAcked: [], menuOpen: false, searchOpen: false, ibRead: {}, ibDone: {}, ibFolder: "messages", ibSel: null };
 
 // Unmodified copy of the loaded case. Med/problem edits write into caseData, so reset() restores from this.
 let _pristine: Case | null = null;
@@ -110,6 +119,21 @@ export function setPatientReplyDraft(text: string) {
 export function sendPatientReply(text: string, actor = "human") {
   set({ patientReply: text, patientReplyDraft: text });
   log(actor, "send_patient_reply", `${text.length} characters`);
+}
+
+// ---- In Basket: the chart's messages, calls, refills and recent results (lib/inbasket.ts derives the items) ----
+export function selectInBasketFolder(folder: string, actor = "human") {
+  set({ ibFolder: folder, ibSel: null });
+  log(actor, "inbasket_folder", folder);
+}
+/** Opening an item marks it read; it stays in its folder until Done. */
+export function openInBasketItem(id: string, actor = "human") {
+  set((s) => ({ ibSel: id, ibRead: { ...s.ibRead, [id]: true } }));
+  log(actor, "inbasket_open", id);
+}
+export function completeInBasketItem(id: string, actor = "human") {
+  set((s) => ({ ibDone: { ...s.ibDone, [id]: true }, ibSel: null }));
+  log(actor, "inbasket_done", id);
 }
 
 // ---- modal ----
