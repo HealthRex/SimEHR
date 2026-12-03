@@ -185,12 +185,17 @@ export interface Order {
   priority?: string;
   indication?: string;
   datetime?: string;
-  // Medication orders only: entered in the cart's sig row; `sig` is the joined display form.
+  // Medication orders only: entered in the order composer; `sig` is the joined display form.
   dose?: string;
   route?: string;
   frequency?: string;
   duration?: string;
   sig?: string;
+  quantity?: string; // dispense amount, e.g. "30 tablets"
+  refills?: string;
+  // Lab and imaging orders only, entered in the order composer (with `priority` above).
+  expected?: string; // expected date, as its quick-button label: "Today", "3 Months"
+  reason?: string; // imaging: the orderer's reason for the exam; `indication` is the catalog's label
   // Discontinued orders keep their row, with the reason and comment from the Cancel Order dialog.
   dcReason?: string;
   dcComment?: string;

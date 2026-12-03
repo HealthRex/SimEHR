@@ -80,7 +80,9 @@ export function installAgentApi() {
       return store.getState().deliverable;
     },
     getDeliverable: () => store.getState().deliverable,
-    addOrder: (name, type, indication) => store.addOrder({ name, type, indication }, "agent"),
+    addOrder: (name, type, indication) => {
+      store.addOrder({ name, type, indication }, "agent"); // the API still returns nothing, as before
+    },
     signOrders: () => store.signOrders("agent"),
     addMed: (name, dose, freq) => store.addMed({ name, dose, freq }, "agent"),
     modifyMed: (id, dose, freq) => store.modifyMed(id, { dose, freq }, "agent"),
