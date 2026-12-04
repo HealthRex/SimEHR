@@ -308,6 +308,17 @@ assert((await page.evaluate(() => window.SimEHR.getDeliverable())).includes("smo
 // 8. Medications: a write through the DOM is audited
 await page.click('[data-testid="tab-medications"]');
 await page.waitForSelector('[data-testid="medications"]');
+//    Modify saves the frequency it shows, also when the chart words it differently ("QAM AC") or has none.
+const freqMismatch = [];
+for (const btn of await page.$$('[data-testid^="med-modify-"]')) {
+  const id = (await btn.getAttribute("data-testid")).replace("med-modify-", "");
+  await btn.click();
+  const shown = await page.$eval(`[data-testid="med-modify-freq-${id}"]`, (el) => el.selectedOptions[0].textContent);
+  await page.click(`[data-testid="med-modify-save-${id}"]`);
+  const saved = await page.evaluate((i) => window.SimEHR.getState().case.medications.find((m) => m.id === i).freq, id);
+  if (shown !== (saved || "—")) freqMismatch.push(`${id} shows "${shown}", saves "${saved}"`);
+}
+assert(freqMismatch.length === 0, `Modify saves the frequency it shows${freqMismatch.length ? " — " + freqMismatch.join("; ") : ""}`);
 const dcBtn = await page.$('[data-testid^="med-dc-"]');
 if (dcBtn) {
   await dcBtn.click();
