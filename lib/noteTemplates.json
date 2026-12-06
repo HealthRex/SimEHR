@@ -1,0 +1,20 @@
+[
+  {
+    "id": "progress",
+    "label": "Progress note (SOAP)",
+    "phrase": ".progress",
+    "text": "Subjective:\n\nObjective:\n\nAssessment:\n\nPlan:\n"
+  },
+  {
+    "id": "newpatient",
+    "label": "New patient",
+    "phrase": ".newpatient",
+    "text": "Chief complaint:\n\nHPI:\n\nPast medical history:\n\nPast surgical history:\n\nMedications:\n\nAllergies:\n\nFamily history:\n\nSocial history:\n\nROS:\n\nExam:\n\nAssessment and Plan:\n"
+  },
+  {
+    "id": "ap",
+    "label": "Assessment and plan only",
+    "phrase": ".ap",
+    "text": "Assessment and Plan:\n"
+  }
+]
