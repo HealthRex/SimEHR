@@ -206,6 +206,105 @@ await page.click('[data-testid="nw-toggle-exam"]');
 await page.evaluate(() => window.SimEHR.saveDeliverable("Assessment and plan written by the smoke test."));
 assert((await page.evaluate(() => window.SimEHR.getDeliverable())).includes("smoke test"), "saveDeliverable() stores the note text");
 
+// 7b. Note editor: panel inserts, dot-phrases, status and preview before signing
+{
+  const NOTE = '[data-testid="note-ap"]';
+  const val = () => page.inputValue(NOTE);
+  const chip = async () => ((await page.$('[data-testid="nw-status"]')) ? (await page.textContent('[data-testid="nw-status"]')).trim() : "");
+  const toEnd = () => page.$eval(NOTE, (el) => { el.focus(); el.setSelectionRange(el.value.length, el.value.length); });
+
+  // The note box has not had focus on this screen yet (the text above came through the API).
+  await page.click('[data-testid="nw-tpl-ap"]');
+  let v = await val();
+  assert(v.startsWith("Assessment and plan written by the smoke test.") && v.endsWith("Assessment and Plan:\n"), "inserting before the note has focus goes at the end");
+
+  await page.click('[data-testid="nw-tpl-progress"]');
+  v = await val();
+  assert(v.includes("Subjective:") && v.includes("Objective:") && v.includes("Plan:"), "a template inserts from the panel");
+
+  await page.click('[data-testid="nw-tab-chart"]');
+  assert(await page.evaluate(() => window.SimEHR.getAuditLog().some((a) => a.action === "view_note_chart")), "opening the Chart tab is logged as a view");
+
+  // Each chart insert names its block, then "all" or the inserted item's key, so the inserted lines can be rebuilt.
+  await page.click('[data-testid="nw-chart-meds"]');
+  const row = await page.$('[data-testid^="nw-chart-"][data-testid$="-0"]');
+  const rowBlock = row && (await row.getAttribute("data-testid")).split("-")[2];
+  if (row) await row.click();
+  const chartLog = await page.evaluate(() => window.SimEHR.getAuditLog().filter((a) => a.action === "insert_chart").map((a) => a.detail));
+  assert(
+    chartLog.includes("meds all via panel") && (!row || chartLog.some((d) => new RegExp(`^${rowBlock} (?!all )\\S+ via panel$`).test(d))),
+    "chart inserts log the block and which item",
+  );
+
+  await page.click('[data-testid="nw-tab-exam"]');
+  await page.click('[data-testid="nw-macro-normal"]');
+  const beforeInsert = await val();
+  await page.click('[data-testid="nw-insert-exam"]');
+  assert(!beforeInsert.includes("well-appearing") && (await val()).includes("well-appearing"), "no exam text reaches the note without Insert exam");
+
+  await toEnd();
+  await page.keyboard.type(" .lab");
+  await page.waitForSelector('[data-testid="nw-phrases"]', { timeout: 3000 });
+  await page.keyboard.press("Tab");
+  v = await val();
+  assert(v.includes("Results (from Results Review):") && !v.includes(" .lab"), "a dot-phrase expands with Tab");
+
+  await toEnd();
+  await page.keyboard.type(" e.g.");
+  assert((await page.$('[data-testid="nw-phrases"]')) === null, "e.g. does not open the phrase list");
+
+  await page.keyboard.type(" .me");
+  await page.waitForSelector('[data-testid="nw-phrases"]', { timeout: 3000 });
+  await page.keyboard.press("Escape");
+  assert((await page.$('[data-testid="nw-phrases"]')) === null && (await val()).endsWith(".me"), "Escape keeps the typed text");
+
+  const unsaved = await chip();
+  await page.click('[data-testid="save-note"]');
+  assert(unsaved === "Unsaved changes" && (await chip()) === "Draft saved", "the chip reads Unsaved changes, then Draft saved");
+
+  await page.click('[data-testid="nw-preview"]');
+  await page.waitForSelector('[data-testid="nw-preview-modal"]');
+  await page.click('[data-testid="save-deliverable"]');
+  const saved = await page.evaluate(() => window.SimEHR.getDeliverable());
+  const signedLogged = await page.evaluate(() => window.SimEHR.getAuditLog().some((a) => a.action === "sign_note"));
+  assert(saved === (await val()) && signedLogged && (await chip()) === "Signed", "preview and sign saves and signs");
+
+  await toEnd();
+  await page.keyboard.type("x");
+  assert((await chip()) === "Unsaved changes", "editing after signing reads Unsaved changes");
+
+  const draftBefore = await val();
+  await page.click('[data-testid="tab-results"]');
+  await page.click('[data-testid="tab-notewriter"]');
+  assert((await val()) === draftBefore && (await chip()) === "Unsaved changes", "a draft survives switching activities");
+
+  const audit = await page.evaluate(() => window.SimEHR.getAuditLog());
+  assert(audit.some((a) => a.action === "insert_chart" && a.detail === "labs all via phrase"), "a dot-phrase insert is audited as the whole block");
+
+  // The replaced range follows the caret: moving away from a phrase closes the list, and Enter is a newline.
+  await page.fill(NOTE, "foo .a bar");
+  await page.$eval(NOTE, (el) => el.setSelectionRange(6, 6));
+  await page.keyboard.type("p");
+  await page.waitForSelector('[data-testid="nw-phrases"]', { timeout: 3000 });
+  await page.$eval(NOTE, (el) => el.setSelectionRange(el.value.length, el.value.length));
+  await page.waitForTimeout(100);
+  await page.keyboard.press("Enter");
+  assert((await val()) === "foo .ap bar\n", "moving the caret off a phrase closes the list, so Enter is a newline");
+
+  await page.fill(NOTE, "Patient stable");
+  await toEnd();
+  await page.keyboard.type(" .");
+  await page.keyboard.press("Enter");
+  assert((await val()) === "Patient stable .\n", "a lone dot then Enter is a newline, not a template");
+
+  await page.fill(NOTE, "Metformin 500 mg BID");
+  await page.$eval(NOTE, (el) => el.setSelectionRange(10, 16));
+  await page.click('[data-testid="nw-tab-templates"]');
+  await page.click('[data-testid="nw-tpl-ap"]');
+  v = await val();
+  assert(v.startsWith("Metformin 500 mg") && v.includes("Assessment and Plan:"), "a panel insert keeps selected text");
+}
+
 // 8. Medications: a write through the DOM is audited
 await page.click('[data-testid="tab-medications"]');
 await page.waitForSelector('[data-testid="medications"]');

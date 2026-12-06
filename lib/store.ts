@@ -9,7 +9,7 @@ import type { Case, Medication, Order, Problem, AuditEntry } from "./types";
 import { NORMAL_DEFAULTS } from "./noteTemplate";
 
 export interface Modal {
-  type: "advisory" | "signvisit" | "signresult" | "menu" | "report" | "dcorder";
+  type: "advisory" | "signvisit" | "signresult" | "menu" | "report" | "notepreview" | "dcorder";
   kind?: string | null;
 }
 
@@ -22,6 +22,7 @@ export interface SimState {
   orders: Order[];
   deliverable: string;
   noteDraft: string;
+  noteSigned: boolean; // the last save was a signature (saveDeliverable clears it, signNote sets it)
   patientReply: string; // the reply sent to the patient's message (the last Send wins)
   patientReplyDraft: string;
   noteExam: Record<string, string[]>;
@@ -59,6 +60,7 @@ let state: SimState = {
   orders: [],
   deliverable: "",
   noteDraft: "",
+  noteSigned: false,
   patientReply: "",
   patientReplyDraft: "",
   noteExam: {},
@@ -92,7 +94,7 @@ export function log(actor: string, action: string, detail = "") {
   set((s) => ({ audit: [...s.audit, { ts: now(), actor, action, detail }] }));
 }
 
-const FRESH: Partial<SimState> = { orders: [], deliverable: "", noteDraft: "", patientReply: "", patientReplyDraft: "", noteExam: {}, advisoryResponses: [], visitSigned: false, modal: null, crNoteSel: null, alertsAcked: [], menuOpen: false, searchOpen: false, ibRead: {}, ibDone: {}, ibFolder: "messages", ibSel: null };
+const FRESH: Partial<SimState> = { orders: [], deliverable: "", noteDraft: "", noteSigned: false, patientReply: "", patientReplyDraft: "", noteExam: {}, advisoryResponses: [], visitSigned: false, modal: null, crNoteSel: null, alertsAcked: [], menuOpen: false, searchOpen: false, ibRead: {}, ibDone: {}, ibFolder: "messages", ibSel: null };
 
 // Unmodified copy of the loaded case. Med/problem edits write into caseData, so reset() restores from this.
 let _pristine: Case | null = null;
@@ -187,7 +189,20 @@ export function clearExam(actor = "human") {
   log(actor, "clear_exam", "all sections");
 }
 export function signNote(actor = "human") {
-  log(actor, "sign_note", `${state.deliverable.length} chars A&P`);
+  set({ noteSigned: true });
+  log(actor, "sign_note", `${state.deliverable.length} chars note`);
+}
+
+/** The note panel's Chart tab shows chart data on the note screen; this records that it was seen. */
+export function logNoteChartView(actor = "human") {
+  log(actor, "view_note_chart", "chart tab");
+}
+
+/** Text the note editor inserted, as "<id> [item] via <panel|phrase>". A chart insert names its block, then
+ *  "all" or the item's key (medication, observation or problem id; allergy index), so the inserted lines
+ *  can be rebuilt from the chart. */
+export function logNoteInsert(kind: "template" | "chart" | "exam", id: string, via: "panel" | "phrase", item?: string, actor = "human") {
+  log(actor, `insert_${kind}`, [id, item, "via", via].filter(Boolean).join(" "));
 }
 
 // ---- advisory ----
@@ -417,7 +432,7 @@ export function setProblemStatus(code: string, status: string, actor = "human") 
 }
 
 export function saveDeliverable(text: string, actor = "human") {
-  set({ deliverable: text ?? "", noteDraft: text ?? "" });
+  set({ deliverable: text ?? "", noteDraft: text ?? "", noteSigned: false });
   log(actor, "save_deliverable", `${(text ?? "").length} chars`);
 }
 
@@ -440,6 +455,7 @@ export interface Checkpoint {
   orderSeq: number;
   deliverable: string;
   noteDraft: string;
+  noteSigned?: boolean;
   patientReply?: string;
   noteExam: Record<string, string[]>;
   advisoryResponses: { kind: string | null; action: string }[];
@@ -461,6 +477,7 @@ export function checkpoint(): Checkpoint {
       orderSeq: _orderSeq,
       deliverable: s.deliverable,
       noteDraft: s.noteDraft,
+      noteSigned: s.noteSigned,
       patientReply: s.patientReply,
       noteExam: s.noteExam,
       advisoryResponses: s.advisoryResponses,
@@ -486,6 +503,7 @@ export function hydrate(c: Case, cp: Checkpoint, actor = "system") {
     orders: cp.orders,
     deliverable: cp.deliverable ?? "",
     noteDraft: cp.noteDraft ?? cp.deliverable ?? "",
+    noteSigned: !!cp.noteSigned,
     patientReply: cp.patientReply ?? "",
     patientReplyDraft: cp.patientReply ?? "",
     noteExam: cp.noteExam ?? {},

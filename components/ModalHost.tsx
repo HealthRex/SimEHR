@@ -6,6 +6,7 @@ import { noteWhen } from "@/lib/types";
 import { cardOrders, imagingNotes, labOrders, otherOrders, procOrders, radOrders, referralOrders } from "@/lib/projections";
 import CRLabReport from "@/components/activities/CRLabReport";
 import { ECGReport, EncounterReport, ImagingReport, MedReport, NoteReport, OrderReport } from "@/components/activities/CRReports";
+import NotePreviewModal from "@/components/notes/NotePreviewModal";
 
 function AdvisoryModal({ idx }: { idx: number }) {
   const c = useSim((s) => s.caseData)!;
@@ -229,6 +230,7 @@ export default function ModalHost() {
       {modal.type === "report" && <ReportModal kind={modal.kind ?? ""} />}
       {modal.type === "signvisit" && <SignVisitModal />}
       {modal.type === "signresult" && <SignResultModal />}
+      {modal.type === "notepreview" && <NotePreviewModal />}
       {modal.type === "dcorder" && <DiscontinueOrderModal key={modal.kind ?? ""} id={modal.kind ?? ""} />}
     </div>
   );
