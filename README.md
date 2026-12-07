@@ -12,6 +12,9 @@ clinicians actually work in: familiar screens, mouse and keyboard input, and ful
 
 ## Updates
 
+- 2026-12-07: This update adds a free-text note editor (the deliverable is now the whole note), an
+  In Basket, an order composer with 150 common orders and order discontinuation, and Results Review
+  fixes so every lab result shows, with its own reference range.
 - 2026-11-02: We released the SimEHR preview: the environment, a demo task and
   two recorded agent sessions on it.
 
@@ -30,9 +33,12 @@ Lists or by URL: `http://localhost:8766/?case=<id>`.
 **Activities**: Patient Summary, Chart Review (encounters, notes, letters, labs, imaging, cardiac studies,
 medications, referrals, procedures and more, each with filter chips and a report preview), 
 Flowsheets, Results Review with trend graphs, Problem List with diagnosis search, Medications, Orders with
-dose, route, frequency and duration for medications, Clinical Notes, Demographics.
+an order composer (dose, route, frequency, duration, quantity and refills for medications; date and
+priority for labs and imaging) and discontinuation of signed orders, Clinical Notes with a free-text note
+editor (templates, chart inserts, dot-phrases and a preview before signing), Demographics.
 
-**Workbenches**: Patient Lists, Schedule.
+**Workbenches**: Patient Lists, Schedule, In Basket (the open chart's portal messages, telephone calls,
+refills and recent results).
 
 **Chrome**: title bar with an alerts bell, toolbar, main menu, patient tab strip, patient sidebar (vitals,
 allergies, problems, recent activity), activity tabs, global search, right rail,
