@@ -172,8 +172,10 @@ export default function Medications() {
                               onChange={(e) => setDraftFreq(e.target.value)}
                               style={{ border: "1px solid var(--border)", borderRadius: 2, padding: "4px 6px", fontSize: 11.5 }}
                             >
-                              {FREQ_OPTIONS.map((f) => (
-                                <option key={f} value={f}>{f}</option>
+                              {/* Keep the chart's own value (e.g. "QAM AC") as an option. Without it the browser
+                                  shows "daily" while Save still writes the chart value. */}
+                              {Array.from(new Set([medFreq(m), ...FREQ_OPTIONS])).map((f) => (
+                                <option key={f} value={f}>{f || "—"}</option>
                               ))}
                             </select>
                           </div>
